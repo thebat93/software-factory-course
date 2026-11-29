@@ -3,6 +3,15 @@ import type { Route } from "./+types/layout.app";
 import { Sidebar } from "~/components/sidebar";
 import { DevUI } from "~/components/dev-ui";
 import { Toaster } from "sonner";
+// PROTOTYPE: Notification Feed variants (branch prototype/notification-feed only).
+import {
+  NotificationFeedProvider,
+  PrototypeSwitcher,
+  VariantABell,
+  VariantBNavItem,
+  VariantCDrawer,
+  useFeed,
+} from "~/components/notification-feed.prototype";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq, and, or, sql, desc } from "drizzle-orm";
@@ -198,7 +207,22 @@ export async function loader({ request }: Route.LoaderArgs) {
       })
     : [];
 
+  let feed = null;
+  if (currentUser) {
+    const k = await import("~/lib/knock.prototype.server");
+    const { stubItemsFor } = await import("~/lib/notification-stubs.prototype.server");
+    await k.identify(currentUser.id);
+    feed = {
+      knockUserId: k.knockUserId(currentUser.id),
+      token: await k.signToken(currentUser.id),
+      publicApiKey: k.PUBLIC_API_KEY,
+      feedChannelId: k.FEED_CHANNEL_ID,
+      stubs: stubItemsFor(currentUser.id, currentUser.role, isTeamAdmin(currentUser.id)),
+    };
+  }
+
   return {
+    feed,
     users: users.map((u) => ({ id: u.id, name: u.name, role: u.role })),
     currentUser: currentUser
       ? {
@@ -225,11 +249,13 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countryTierInfo,
     countries,
     isTeamAdmin: userIsTeamAdmin,
+    feed,
   } = loaderData;
 
-  return (
+  const shell = (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar
+      <FeedSidebar
+        hasFeed={!!feed}
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
@@ -237,6 +263,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
       <main className="flex-1 overflow-y-auto">
         <Outlet />
       </main>
+      {feed && <FeedExtras />}
       <DevUI
         users={users}
         currentUser={currentUser}
@@ -246,5 +273,38 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
       />
       <Toaster position="bottom-right" richColors closeButton />
     </div>
+  );
+  return feed ? (
+    <NotificationFeedProvider config={feed}>{shell}</NotificationFeedProvider>
+  ) : (
+    shell
+  );
+}
+
+// PROTOTYPE helpers: mount the active variant's pieces.
+function FeedSidebar({
+  hasFeed,
+  ...props
+}: { hasFeed: boolean } & React.ComponentProps<typeof Sidebar>) {
+  if (!hasFeed) return <Sidebar {...props} />;
+  return <FeedSidebarInner {...props} />;
+}
+function FeedSidebarInner(props: React.ComponentProps<typeof Sidebar>) {
+  const { variant } = useFeed();
+  return (
+    <Sidebar
+      {...props}
+      headerSlot={variant === "A" ? <VariantABell /> : undefined}
+      navSlot={variant === "B" ? <VariantBNavItem /> : undefined}
+    />
+  );
+}
+function FeedExtras() {
+  const { variant } = useFeed();
+  return (
+    <>
+      {variant === "C" && <VariantCDrawer />}
+      <PrototypeSwitcher />
+    </>
   );
 }

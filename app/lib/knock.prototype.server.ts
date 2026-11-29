@@ -143,3 +143,36 @@ export function clearPreferences(userId: number) {
     channel_types: {},
   });
 }
+
+// ---------------------------------------------------------------------------
+// PROTOTYPE additions for "What does the Notification Feed look like in
+// Cadence?" (branch prototype/notification-feed). Never merge.
+// ---------------------------------------------------------------------------
+
+export type FeedOp = "read" | "seen" | "unread" | "archive";
+
+/**
+ * Writes go through Cadence's server (decided in "Does Knock hold up against
+ * Cadence?"): check that every message belongs to the session user, then use
+ * the secret key.
+ */
+export async function markMessages(userId: number, op: FeedOp, ids: string[]) {
+  const mine: string[] = [];
+  for (const id of ids) {
+    const m = await knock.messages.get(id);
+    const r = m.recipient as unknown;
+    const rid = typeof r === "string" ? r : (r as { id?: string } | undefined)?.id;
+    if (rid === knockUserId(userId)) mine.push(id);
+  }
+  if (mine.length === 0) return { changed: 0 };
+  const body = { message_ids: mine };
+  // Knock's "read" does not imply "seen"; Cadence treats read as seen too.
+  if (op === "read") {
+    await knock.messages.batch.markAsSeen(body);
+    await knock.messages.batch.markAsRead(body);
+  }
+  if (op === "seen") await knock.messages.batch.markAsSeen(body);
+  if (op === "unread") await knock.messages.batch.markAsUnread(body);
+  if (op === "archive") await knock.messages.batch.archive(body);
+  return { changed: mine.length, rejected: ids.length - mine.length };
+}
