@@ -176,3 +176,45 @@ export async function markMessages(userId: number, op: FeedOp, ids: string[]) {
   if (op === "archive") await knock.messages.batch.archive(body);
   return { changed: mine.length, rejected: ids.length - mine.length };
 }
+
+/** PROTOTYPE: seed N real Discussion Reply messages to test pagination. */
+export async function seedReplies(userId: number, n: number) {
+  const actors = db.select().from(users).all().filter((u) => u.id !== userId).slice(0, 6);
+  for (const a of actors) await identify(a.id);
+  const lessonsList = db
+    .select({ id: lessons.id, title: lessons.title, slug: courses.slug, course: courses.title })
+    .from(lessons)
+    .innerJoin(modules, eq(modules.id, lessons.moduleId))
+    .innerJoin(courses, eq(courses.id, modules.courseId))
+    .limit(10)
+    .all();
+  let done = 0;
+  const one = async (i: number) => {
+    const a = actors[i % actors.length];
+    const l = lessonsList[i % lessonsList.length];
+    await knock.workflows.trigger(WORKFLOW_DISCUSSION_REPLY, {
+      recipients: [knockUserId(userId)],
+      actor: knockUserId(a.id),
+      data: {
+        question_excerpt: "(seeded question)",
+        reply_excerpt: `Seeded reply #${i + 1} for the pagination test.`,
+        lesson_title: l.title,
+        course_title: l.course,
+        url: `/courses/${l.slug}/lessons/${l.id}`,
+      },
+    });
+    done++;
+  };
+  for (let i = 0; i < n; i += 10) {
+    await Promise.all(Array.from({ length: Math.min(10, n - i) }, (_, j) => one(i + j)));
+  }
+  return { triggered: done };
+}
+
+/** PROTOTYPE: mark ALL of a user's feed messages, not only the loaded page. */
+export function markAllForUser(userId: number, action: "seen" | "read") {
+  return knock.channels.bulk.updateMessageStatus(FEED_CHANNEL_ID, action, {
+    recipient_ids: [knockUserId(userId)],
+    engagement_status: action === "seen" ? "unseen" : "unread",
+  });
+}

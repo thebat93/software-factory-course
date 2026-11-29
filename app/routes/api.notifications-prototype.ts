@@ -11,6 +11,9 @@ export async function action({ request }: Route.ActionArgs) {
   try {
     if (intent === "trigger-discussion-reply") return { ok: true, result: await k.triggerDiscussionReply(userId) };
     if (intent === "trigger-new-enrollment") return { ok: true, result: await k.triggerNewEnrollment(userId) };
+    if (intent === "seed-100") return { ok: true, result: await k.seedReplies(userId, 100) };
+    if (intent === "all-seen") return { ok: true, result: await k.markAllForUser(userId, "seen") };
+    if (intent === "all-read") return { ok: true, result: await k.markAllForUser(userId, "read") };
     const ids = String(form.get("ids") ?? "").split(",").filter(Boolean);
     return { ok: true, result: await k.markMessages(userId, intent as import("~/lib/knock.prototype.server").FeedOp, ids) };
   } catch (e) {

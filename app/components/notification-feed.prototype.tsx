@@ -3,7 +3,7 @@
 // with ?variant=A|B|C and the floating bar. Branch prototype/notification-feed
 // only. Never merge.
 //
-//   A  Bell popover   — bell in the sidebar header, badge = UNSEEN count,
+//   A  Bell popover   — bell in the sidebar header, badge = UNSEEN count (A2, A3 = paging variants of A),
 //                       opening marks all seen, a row stays unread until clicked.
 //   B  Inbox page     — "Notifications" sidebar item, badge = UNREAD count,
 //                       full /notifications page, explicit read/unread/archive.
@@ -77,16 +77,40 @@ type KnockEntry = {
 
 const API = "https://api.knock.app/v1";
 
+type Status = "all" | "unread";
 type Ctx = {
   items: Item[];
   unread: number;
   unseen: number;
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
+  status: Status;
+  setStatus: (s: Status) => void;
   mark: (op: Op, ids: string[]) => void;
+  markAll: (op: "seen" | "read") => void;
   reload: () => void;
   variant: Variant;
 };
 const FeedContext = createContext<Ctx | null>(null);
 export const useFeed = () => useContext(FeedContext)!;
+
+const PAGE_SIZE = 20;
+type Meta = { unread_count: number; unseen_count: number; total_count: number };
+
+const toItem = (e: KnockEntry): Item => ({
+  id: e.id,
+  source: "knock",
+  type: e.source.key,
+  actor: e.actors[0]?.name
+    ? { name: e.actors[0].name, avatarUrl: e.actors[0].avatar ?? null }
+    : null,
+  data: e.data ?? {},
+  insertedAt: e.inserted_at,
+  readAt: e.read_at,
+  seenAt: e.seen_at,
+});
 
 export function NotificationFeedProvider({
   config,
@@ -96,7 +120,11 @@ export function NotificationFeedProvider({
   children: ReactNode;
 }) {
   const variant = useVariant();
+  const [status, setStatus] = useState<Status>("all");
   const [knockItems, setKnockItems] = useState<Item[]>([]);
+  const [after, setAfter] = useState<string | null>(null);
+  const [meta, setMeta] = useState<Meta>({ unread_count: 0, unseen_count: 0, total_count: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [stubs, setStubs] = useState<Item[]>(() =>
     config.stubs.map((s) => ({ ...s, source: "stub" as const }))
   );
@@ -106,37 +134,54 @@ export function NotificationFeedProvider({
   }, [config.knockUserId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The browser only READS the feed, with the server-signed user token.
-  const reload = useCallback(async () => {
-    const res = await fetch(
-      `${API}/users/${config.knockUserId}/feeds/${config.feedChannelId}?page_size=50`,
-      {
-        headers: {
-          Authorization: `Bearer ${config.publicApiKey}`,
-          "X-Knock-User-Token": config.token,
-        },
-      }
-    );
-    if (!res.ok) return;
-    const body = (await res.json()) as { entries: KnockEntry[] };
-    setKnockItems(
-      body.entries.map((e) => ({
-        id: e.id,
-        source: "knock",
-        type: e.source.key,
-        actor: e.actors[0]?.name
-          ? { name: e.actors[0].name, avatarUrl: e.actors[0].avatar ?? null }
-          : null,
-        data: e.data ?? {},
-        insertedAt: e.inserted_at,
-        readAt: e.read_at,
-        seenAt: e.seen_at,
-      }))
-    );
-  }, [config]);
+  const fetchPage = useCallback(
+    async (cursor: string | null) => {
+      const q = new URLSearchParams({ page_size: String(PAGE_SIZE), status });
+      if (cursor) q.set("after", cursor);
+      const res = await fetch(
+        `${API}/users/${config.knockUserId}/feeds/${config.feedChannelId}?${q}`,
+        {
+          headers: {
+            Authorization: `Bearer ${config.publicApiKey}`,
+            "X-Knock-User-Token": config.token,
+          },
+        }
+      );
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        entries: KnockEntry[];
+        meta: Meta;
+        page_info: { after: string | null };
+      };
+    },
+    [config, status]
+  );
 
-  // Headless API: no websocket here, so poll (and reload on focus).
+  // Poll the FIRST page only and merge it in: new items go on top, loaded
+  // items get fresh state, older pages already loaded stay.
+  const firstLoad = useRef(true);
+  const reload = useCallback(async () => {
+    const b = await fetchPage(null);
+    if (!b) return;
+    setMeta(b.meta);
+    const fresh = b.entries.map(toItem);
+    setKnockItems((old) => {
+      if (firstLoad.current) {
+        firstLoad.current = false;
+        setAfter(b.page_info.after);
+        return fresh;
+      }
+      const ids = new Set(fresh.map((i) => i.id));
+      return [...fresh, ...old.filter((i) => !ids.has(i.id))];
+    });
+  }, [fetchPage]);
+
   useEffect(() => {
+    firstLoad.current = true;
+    setKnockItems([]);
+    setAfter(null);
     reload();
+    // Headless API: no websocket here, so poll (and reload on focus).
     const t = setInterval(reload, 10_000);
     window.addEventListener("focus", reload);
     return () => {
@@ -144,6 +189,27 @@ export function NotificationFeedProvider({
       window.removeEventListener("focus", reload);
     };
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (!after || loadingMore) return;
+    setLoadingMore(true);
+    const b = await fetchPage(after);
+    if (b) {
+      setKnockItems((old) => {
+        const ids = new Set(old.map((i) => i.id));
+        return [...old, ...b.entries.map(toItem).filter((i) => !ids.has(i.id))];
+      });
+      setAfter(b.page_info.after);
+      setMeta(b.meta);
+    }
+    setLoadingMore(false);
+  }, [after, loadingMore, fetchPage]);
+
+  const post = (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return fetch("/api/notifications-prototype", { method: "POST", body: form });
+  };
 
   const mark = useCallback(
     (op: Op, ids: string[]) => {
@@ -160,26 +226,54 @@ export function NotificationFeedProvider({
       const knockIds = ids.filter((id) => !id.startsWith("stub-"));
       if (knockIds.length === 0) return;
       // Writes go through Cadence's server, never straight to Knock.
-      const form = new FormData();
-      form.set("intent", op);
-      form.set("ids", knockIds.join(","));
-      fetch("/api/notifications-prototype", { method: "POST", body: form }).then(reload);
+      post({ intent: op, ids: knockIds.join(",") }).then(reload);
     },
     [reload]
   );
 
+  // "All" means all of the user's messages, not just the loaded pages, so it
+  // is one server-side bulk operation (async in Knock; we update optimistically).
+  const markAll = useCallback(
+    (op: "seen" | "read") => {
+      const now = new Date().toISOString();
+      const apply = (i: Item): Item =>
+        op === "seen"
+          ? { ...i, seenAt: i.seenAt ?? now }
+          : { ...i, readAt: i.readAt ?? now, seenAt: i.seenAt ?? now };
+      setStubs((s) => s.map(apply));
+      setKnockItems((s) => s.map(apply));
+      setMeta((m) =>
+        op === "seen" ? { ...m, unseen_count: 0 } : { ...m, unseen_count: 0, unread_count: 0 }
+      );
+      post({ intent: op === "seen" ? "all-seen" : "all-read" }).then(() =>
+        setTimeout(reload, 3000)
+      );
+    },
+    [reload]
+  );
+
+  const visibleStubs = stubs.filter((i) => !i.archived && (status === "all" || !i.readAt));
   const items = useMemo(
     () =>
-      [...knockItems, ...stubs]
-        .filter((i) => !i.archived)
-        .sort((a, b) => b.insertedAt.localeCompare(a.insertedAt)),
-    [knockItems, stubs]
+      [...knockItems.filter((i) => !i.archived), ...visibleStubs].sort((a, b) =>
+        b.insertedAt.localeCompare(a.insertedAt)
+      ),
+    [knockItems, visibleStubs]
   );
-  const unread = items.filter((i) => !i.readAt).length;
-  const unseen = items.filter((i) => !i.seenAt).length;
+  // Counts come from Knock's meta (true totals), not from the loaded pages.
+  const stubUnread = stubs.filter((i) => !i.archived && !i.readAt).length;
+  const stubUnseen = stubs.filter((i) => !i.archived && !i.seenAt).length;
+  const unread = meta.unread_count + stubUnread;
+  const unseen = meta.unseen_count + stubUnseen;
+  const total = (status === "all" ? meta.total_count : meta.unread_count) + visibleStubs.length;
 
   return (
-    <FeedContext.Provider value={{ items, unread, unseen, mark, reload, variant }}>
+    <FeedContext.Provider
+      value={{
+        items, unread, unseen, total, hasMore: !!after, loadingMore, loadMore,
+        status, setStatus, mark, markAll, reload, variant,
+      }}
+    >
       {children}
     </FeedContext.Provider>
   );
@@ -250,18 +344,21 @@ function useOpenItem(onDone?: () => void) {
 }
 
 // ----------------------------------------------------- A: bell popover ----
+// A, A2 and A3 share the bell and the popover shell. They differ in how the
+// list behaves past the first page:
+//   A   "Load more" button (cursor pagination, 20 per page)
+//   A2  Unread/All tabs + infinite scroll + sticky day headers
+//   A3  Peek of the 8 newest, no paging in the popover; "See all" → full page
 
-export function VariantABell() {
-  const { items, unseen, unread, mark } = useFeed();
+function useBellPopover() {
+  const { markAll, unseen } = useFeed();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const openItem = useOpenItem(() => setOpen(false));
-
   useEffect(() => {
     if (!open) return;
-    // Opening the popover marks everything seen: the badge clears, rows stay unread.
-    const ids = items.filter((i) => !i.seenAt).map((i) => i.id);
-    if (ids.length) mark("seen", ids);
+    // Opening marks ALL seen (server-side bulk, not just the loaded page):
+    // the badge clears, rows stay unread.
+    if (unseen > 0) markAll("seen");
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -273,7 +370,21 @@ export function VariantABell() {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { open, setOpen, ref };
+}
 
+function BellShell({
+  children,
+  header,
+  footer,
+}: {
+  children: (close: () => void) => ReactNode;
+  header?: ReactNode;
+  footer?: (close: () => void) => ReactNode;
+}) {
+  const { unseen, unread, markAll } = useFeed();
+  const { open, setOpen, ref } = useBellPopover();
+  const close = () => setOpen(false);
   return (
     <div ref={ref} className="relative ml-auto">
       <button
@@ -294,46 +405,18 @@ export function VariantABell() {
             <span className="font-semibold">Notifications</span>
             <button
               disabled={unread === 0}
-              onClick={() => mark("read", items.filter((i) => !i.readAt).map((i) => i.id))}
+              onClick={() => markAll("read")}
               className="text-xs text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
             >
               Mark all as read
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto">
-            {items.length === 0 && (
-              <p className="p-8 text-center text-sm text-muted-foreground">You're all caught up.</p>
-            )}
-            {items.slice(0, 20).map((item) => (
-              <button
-                key={item.id}
-                onClick={() => openItem(item)}
-                className={cn(
-                  "flex w-full gap-3 border-b px-4 py-3 text-left text-sm last:border-0 hover:bg-accent",
-                  !item.readAt && "bg-primary/5"
-                )}
-              >
-                {item.actor ? (
-                  <UserAvatar name={item.actor.name} avatarUrl={item.actor.avatarUrl} className="shrink-0" />
-                ) : (
-                  <TypeIcon type={item.type} />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="leading-snug"><Headline item={item} /></div>
-                  {excerptOf(item) && (
-                    <div className="mt-0.5 truncate text-xs text-muted-foreground">“{excerptOf(item)}”</div>
-                  )}
-                  <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    {timeAgo(item.insertedAt)} <StubTag item={item} />
-                  </div>
-                </div>
-                {!item.readAt && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />}
-              </button>
-            ))}
-          </div>
+          {header}
+          <div className="flex-1 overflow-y-auto">{children(close)}</div>
+          {footer?.(close)}
           <Link
             to="/settings"
-            onClick={() => setOpen(false)}
+            onClick={close}
             className="flex items-center gap-2 border-t px-4 py-2 text-xs text-muted-foreground hover:bg-accent"
           >
             <Settings className="size-3.5" /> Notification preferences
@@ -341,6 +424,195 @@ export function VariantABell() {
         </div>
       )}
     </div>
+  );
+}
+
+function ARow({
+  item,
+  onOpen,
+  quickRead,
+}: {
+  item: Item;
+  onOpen: (i: Item) => void;
+  quickRead?: boolean;
+}) {
+  const { mark } = useFeed();
+  return (
+    <div
+      className={cn(
+        "group relative flex w-full gap-3 border-b px-4 py-3 text-left text-sm last:border-0 hover:bg-accent",
+        !item.readAt && "bg-primary/5"
+      )}
+    >
+      <button onClick={() => onOpen(item)} className="absolute inset-0" aria-label="Open" />
+      {item.actor ? (
+        <UserAvatar name={item.actor.name} avatarUrl={item.actor.avatarUrl} className="shrink-0" />
+      ) : (
+        <TypeIcon type={item.type} />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="leading-snug"><Headline item={item} /></div>
+        {excerptOf(item) && (
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">“{excerptOf(item)}”</div>
+        )}
+        <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          {timeAgo(item.insertedAt)} <StubTag item={item} />
+        </div>
+      </div>
+      {quickRead && !item.readAt ? (
+        <button
+          title="Mark as read"
+          onClick={() => mark("read", [item.id])}
+          className="relative z-10 size-6 shrink-0 rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
+        >
+          <span className="block size-2 translate-x-2 rounded-full bg-primary group-hover:hidden" />
+          <CheckCheck className="hidden size-4 translate-x-1 group-hover:block" />
+        </button>
+      ) : (
+        !item.readAt && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
+      )}
+    </div>
+  );
+}
+
+function useResetStatus(s: "all" | "unread") {
+  const { setStatus } = useFeed();
+  useEffect(() => {
+    setStatus(s);
+    return () => setStatus("all");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export function VariantABell() {
+  const { items, total, hasMore, loadMore, loadingMore } = useFeed();
+  useResetStatus("all");
+  const openItem = useOpenItem();
+  return (
+    <BellShell
+      footer={() =>
+        items.length > 0 && (
+          <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
+            <span>Showing {items.length} of {total}</span>
+            {hasMore && (
+              <button onClick={loadMore} disabled={loadingMore} className="font-medium text-primary hover:underline">
+                {loadingMore ? "Loading…" : "Load 20 more"}
+              </button>
+            )}
+          </div>
+        )
+      }
+    >
+      {(close) =>
+        items.length === 0 ? (
+          <p className="p-8 text-center text-sm text-muted-foreground">You're all caught up.</p>
+        ) : (
+          items.map((item) => (
+            <ARow key={item.id} item={item} onOpen={(i) => { close(); openItem(i); }} />
+          ))
+        )
+      }
+    </BellShell>
+  );
+}
+
+function Sentinel({ onVisible }: { onVisible: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => es[0].isIntersecting && onVisible(), {
+      rootMargin: "200px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onVisible]);
+  return <div ref={ref} className="h-px" />;
+}
+
+export function VariantA2Bell() {
+  const { items, unread, status, setStatus, hasMore, loadMore, loadingMore } = useFeed();
+  useResetStatus("unread");
+  const openItem = useOpenItem();
+  const groups = ["Today", "Yesterday", "Earlier"]
+    .map((g) => ({ g, rows: items.filter((i) => dayGroup(i.insertedAt) === g) }))
+    .filter((x) => x.rows.length);
+  return (
+    <BellShell
+      header={
+        <div className="flex gap-4 border-b px-4 text-sm">
+          {(["unread", "all"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setStatus(t)}
+              className={cn(
+                "-mb-px border-b-2 py-2 capitalize",
+                status === t ? "border-primary font-medium" : "border-transparent text-muted-foreground"
+              )}
+            >
+              {t}
+              {t === "unread" && unread > 0 && (
+                <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs">{unread}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {(close) => (
+        <>
+          {items.length === 0 && (
+            <p className="p-8 text-center text-sm text-muted-foreground">
+              {status === "unread" ? "No unread Notifications." : "You're all caught up."}
+            </p>
+          )}
+          {groups.map(({ g, rows }) => (
+            <section key={g}>
+              <h4 className="sticky top-0 z-20 border-b bg-popover/95 px-4 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur">
+                {g}
+              </h4>
+              {rows.map((item) => (
+                <ARow key={item.id} item={item} quickRead onOpen={(i) => { close(); openItem(i); }} />
+              ))}
+            </section>
+          ))}
+          {hasMore && <Sentinel onVisible={loadMore} />}
+          {loadingMore && <p className="py-3 text-center text-xs text-muted-foreground">Loading…</p>}
+          {!hasMore && items.length > 0 && (
+            <p className="py-3 text-center text-xs text-muted-foreground">That's everything.</p>
+          )}
+        </>
+      )}
+    </BellShell>
+  );
+}
+
+const PEEK = 8;
+export function VariantA3Bell() {
+  const { items, total } = useFeed();
+  useResetStatus("all");
+  const openItem = useOpenItem();
+  return (
+    <BellShell
+      footer={(close) => (
+        <Link
+          to="/notifications?variant=A3"
+          onClick={close}
+          className="border-t px-4 py-2.5 text-center text-sm font-medium text-primary hover:bg-accent"
+        >
+          See all notifications ({total})
+        </Link>
+      )}
+    >
+      {(close) =>
+        items.length === 0 ? (
+          <p className="p-8 text-center text-sm text-muted-foreground">You're all caught up.</p>
+        ) : (
+          items.slice(0, PEEK).map((item) => (
+            <ARow key={item.id} item={item} onOpen={(i) => { close(); openItem(i); }} />
+          ))
+        )
+      }
+    </BellShell>
   );
 }
 
@@ -392,7 +664,7 @@ function dayGroup(iso: string) {
 }
 
 export function VariantBInboxPage() {
-  const { items, unread, mark } = useFeed();
+  const { items, unread, mark, markAll, hasMore, loadMore, loadingMore, total } = useFeed();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const openItem = useOpenItem();
   const shown = items.filter((i) => filter === "all" || !i.readAt);
@@ -418,7 +690,7 @@ export function VariantBInboxPage() {
         </div>
         <button
           disabled={unread === 0}
-          onClick={() => mark("read", items.filter((i) => !i.readAt).map((i) => i.id))}
+          onClick={() => markAll("read")}
           className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
         >
           <CheckCheck className="size-4" /> Mark all as read
@@ -467,6 +739,10 @@ export function VariantBInboxPage() {
           </div>
         </section>
       ))}
+      {hasMore && <Sentinel onVisible={loadMore} />}
+      <p className="py-4 text-center text-xs text-muted-foreground">
+        {loadingMore ? "Loading…" : `${items.length} of ${total} loaded${hasMore ? " · scroll for more" : ""}`}
+      </p>
     </div>
   );
 }
@@ -486,15 +762,14 @@ function IconBtn(props: { title: string; onClick: () => void; children: ReactNod
 // ---------------------------------------------------- C: right drawer ----
 
 export function VariantCDrawer() {
-  const { items, unseen, mark } = useFeed();
+  const { items, unseen, mark, markAll, hasMore, loadMore } = useFeed();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"unread" | "all">("unread");
   const openItem = useOpenItem(() => setOpen(false));
 
   useEffect(() => {
     if (!open) return;
-    const ids = items.filter((i) => !i.seenAt).map((i) => i.id);
-    if (ids.length) mark("seen", ids);
+    if (unseen > 0) markAll("seen");
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -590,6 +865,7 @@ export function VariantCDrawer() {
                   </div>
                 </section>
               ))}
+              {hasMore && <Sentinel onVisible={loadMore} />}
             </div>
           </aside>
         </div>
@@ -601,7 +877,9 @@ export function VariantCDrawer() {
 // ------------------------------------------------------- switcher ----
 
 const VARIANTS = [
-  { key: "A", name: "Bell popover" },
+  { key: "A", name: "Bell · Load more" },
+  { key: "A2", name: "Bell · Tabs + infinite scroll" },
+  { key: "A3", name: "Bell · Peek + See all" },
   { key: "B", name: "Inbox page" },
   { key: "C", name: "Right drawer" },
 ] as const;
@@ -629,7 +907,7 @@ function useVariant(): Variant {
 }
 
 export function PrototypeSwitcher() {
-  const { variant, items, unread, unseen, reload } = useFeed();
+  const { variant, items, unread, unseen, reload, total } = useFeed();
   const [, setParams] = useSearchParams();
   const [busy, setBusy] = useState("");
   const idx = VARIANTS.findIndex((v) => v.key === variant);
@@ -678,7 +956,7 @@ export function PrototypeSwitcher() {
       <button onClick={() => go(1)} className="rounded-full p-1 hover:bg-white/15"><ChevronRight className="size-4" /></button>
       <span className="mx-1 h-4 w-px bg-white/30" />
       <span className="tabular-nums text-white/70">
-        {items.length} items · {unread} unread · {unseen} unseen
+        {items.length}/{total} loaded · {unread} unread · {unseen} unseen
       </span>
       <span className="mx-1 h-4 w-px bg-white/30" />
       <button disabled={!!busy} onClick={() => trigger("trigger-discussion-reply")} className="rounded-full px-2 py-1 hover:bg-white/15 disabled:opacity-50">
@@ -686,6 +964,9 @@ export function PrototypeSwitcher() {
       </button>
       <button disabled={!!busy} onClick={() => trigger("trigger-new-enrollment")} className="rounded-full px-2 py-1 hover:bg-white/15 disabled:opacity-50">
         {busy === "trigger-new-enrollment" ? "…" : "+ Enrollment → me"}
+      </button>
+      <button disabled={!!busy} onClick={() => trigger("seed-100")} className="rounded-full px-2 py-1 hover:bg-white/15 disabled:opacity-50">
+        {busy === "seed-100" ? "seeding…" : "+100 → me"}
       </button>
     </div>
   );

@@ -8,6 +8,8 @@ import {
   NotificationFeedProvider,
   PrototypeSwitcher,
   VariantABell,
+  VariantA2Bell,
+  VariantA3Bell,
   VariantBNavItem,
   VariantCDrawer,
   useFeed,
@@ -294,7 +296,11 @@ function FeedSidebarInner(props: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar
       {...props}
-      headerSlot={variant === "A" ? <VariantABell /> : undefined}
+      headerSlot={
+        variant === "A" ? <VariantABell /> :
+        variant === "A2" ? <VariantA2Bell /> :
+        variant === "A3" ? <VariantA3Bell /> : undefined
+      }
       navSlot={variant === "B" ? <VariantBNavItem /> : undefined}
     />
   );
