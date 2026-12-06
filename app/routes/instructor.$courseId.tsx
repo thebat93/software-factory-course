@@ -58,6 +58,7 @@ import {
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
+import { markdown, type Markdown } from "~/lib/text";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -160,7 +161,7 @@ function updateCourseStatus(id: number, status: CourseStatus) {
     .get();
 }
 
-function updateCourseSalesCopy(id: number, salesCopy: string) {
+function updateCourseSalesCopy(id: number, salesCopy: Markdown) {
   if (salesCopy.trim().length === 0) {
     throw new Error("Sales copy cannot be empty");
   }
@@ -265,7 +266,7 @@ function getLessonsByModule(moduleId: number) {
 function createLesson(
   moduleId: number,
   title: string,
-  content: string | null,
+  content: Markdown | null,
   videoUrl: string | null,
   position: number | null,
   durationMinutes: number | null
@@ -538,7 +539,11 @@ const courseEditorActionSchema = z.discriminatedUnion("intent", [
   }),
   z.object({
     intent: z.literal("update-sales-copy"),
-    salesCopy: z.string().trim().min(1, "Sales copy cannot be empty."),
+    salesCopy: z
+      .string()
+      .trim()
+      .min(1, "Sales copy cannot be empty.")
+      .transform(markdown),
   }),
 ]);
 
@@ -1501,7 +1506,7 @@ export default function InstructorCourseEditor({
   const priceFetcher = useFetcher();
   const pppFetcher = useFetcher();
 
-  const [salesCopy, setSalesCopy] = useState(course.salesCopy);
+  const [salesCopy, setSalesCopy] = useState<string>(course.salesCopy);
   const salesCopyHasChanges = salesCopy !== course.salesCopy;
   const salesCopyIsEmpty = salesCopy.trim().length === 0;
 

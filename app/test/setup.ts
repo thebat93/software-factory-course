@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import path from "path";
 import { fileURLToPath } from "url";
 import * as schema from "~/db/schema";
+import { markdown } from "~/lib/text";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,11 +29,13 @@ export function createTestDb() {
   return testDb;
 }
 
+export type TestDb = ReturnType<typeof createTestDb>;
+
 /**
  * Seeds a minimal set of base data (user, category, course) that most tests need.
  * Returns the created IDs for use in test assertions.
  */
-export function seedBaseData(testDb: ReturnType<typeof createTestDb>) {
+export function seedBaseData(testDb: TestDb) {
   const user = testDb
     .insert(schema.users)
     .values({
@@ -65,7 +68,7 @@ export function seedBaseData(testDb: ReturnType<typeof createTestDb>) {
       title: "Test Course",
       slug: "test-course",
       description: "A test course",
-      salesCopy: "## Test Course\n\nSales copy for the test course.",
+      salesCopy: markdown("## Test Course\n\nSales copy for the test course."),
       instructorId: instructor.id,
       categoryId: category.id,
       status: schema.CourseStatus.Published,
@@ -74,4 +77,61 @@ export function seedBaseData(testDb: ReturnType<typeof createTestDb>) {
     .get();
 
   return { user, instructor, category, course };
+}
+
+export function seedUser(
+  testDb: TestDb,
+  name: string,
+  role: schema.UserRole = schema.UserRole.Student
+) {
+  return testDb
+    .insert(schema.users)
+    .values({ name, email: `${name.toLowerCase()}@example.com`, role })
+    .returning()
+    .get();
+}
+
+export function seedModuleWithLessons(
+  testDb: TestDb,
+  courseId: number,
+  lessonCount: number
+) {
+  const module = testDb
+    .insert(schema.modules)
+    .values({ courseId, title: "Basics", position: 1 })
+    .returning()
+    .get();
+
+  return Array.from(
+    { length: lessonCount },
+    (_, index) =>
+      testDb
+        .insert(schema.lessons)
+        .values({
+          moduleId: module.id,
+          title: `Lesson ${index + 1}`,
+          position: index + 1,
+        })
+        .returning()
+        .get().id
+  );
+}
+
+export function seedPurchase(
+  testDb: TestDb,
+  userId: number,
+  courseId: number,
+  purchasedAt: Date,
+  amountPaid = 7900
+) {
+  return testDb
+    .insert(schema.purchases)
+    .values({
+      userId,
+      courseId,
+      amountPaid,
+      createdAt: purchasedAt.toISOString(),
+    })
+    .returning()
+    .get();
 }

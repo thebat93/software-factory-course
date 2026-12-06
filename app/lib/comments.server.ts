@@ -9,6 +9,7 @@ import {
   findNotificationPerson,
   type Notifications,
 } from "~/lib/notifications.server";
+import { markdown } from "~/lib/text";
 
 // ─── Comments ───
 // Posting, editing and soft-deleting comments on a lesson: Discussion Questions and
@@ -53,7 +54,7 @@ export async function createComment(
   now: Date,
   notifications: Notifications
 ): Promise<CreateCommentResult> {
-  const trimmed = body.trim();
+  const trimmed = markdown(body.trim());
   if (trimmed.length < MIN_COMMENT_LENGTH) {
     return { ok: false, error: "Comment cannot be empty" };
   }
@@ -256,7 +257,7 @@ export function editComment(
   body: string,
   now: Date
 ): EditCommentResult {
-  const trimmed = body.trim();
+  const trimmed = markdown(body.trim());
   if (trimmed.length < MIN_COMMENT_LENGTH) {
     return { ok: false, error: "Comment cannot be empty" };
   }

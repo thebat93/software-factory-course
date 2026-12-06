@@ -7,6 +7,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
+import type { Markdown, PlainText } from "~/lib/text";
 
 export enum UserRole {
   Student = "student",
@@ -68,8 +69,8 @@ export const courses = sqliteTable("courses", {
   slug: text("slug").notNull().unique(),
   description: text("description").notNull(),
   notes: text("notes"),
-  // Markdown, non-empty. Enforced on write.
-  salesCopy: text("sales_copy").notNull(),
+  // Non-empty. Enforced on write.
+  salesCopy: text("sales_copy").$type<Markdown>().notNull(),
   instructorId: integer("instructor_id")
     .notNull()
     .references(() => users.id),
@@ -108,7 +109,7 @@ export const lessons = sqliteTable("lessons", {
     .notNull()
     .references(() => modules.id),
   title: text("title").notNull(),
-  content: text("content"),
+  content: text("content").$type<Markdown>(),
   videoUrl: text("video_url"),
   githubRepoUrl: text("github_repo_url"),
   position: integer("position").notNull(),
@@ -341,9 +342,9 @@ export const comments = sqliteTable(
     parentId: integer("parent_id").references(
       (): AnySQLiteColumn => comments.id
     ),
-    // Markdown, 1–5000 chars. Enforced on write, rendered by
-    // renderComment (untrusted input — never renderMarkdown).
-    body: text("body").notNull(),
+    // 1–5000 chars. Enforced on write. Untrusted input: render with
+    // renderComment, never renderMarkdown.
+    body: text("body").$type<Markdown>().notNull(),
     createdAt: text("created_at")
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
@@ -374,3 +375,46 @@ export const videoWatchEvents = sqliteTable("video_watch_events", {
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
 });
+
+export const bookmarks = sqliteTable(
+  "bookmarks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    lessonId: integer("lesson_id")
+      .notNull()
+      .references(() => lessons.id),
+    createdAt: text("created_at")
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (table) => [
+    uniqueIndex("bookmarks_user_lesson_unique").on(table.userId, table.lessonId),
+  ]
+);
+
+export const notes = sqliteTable(
+  "notes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    lessonId: integer("lesson_id")
+      .notNull()
+      .references(() => lessons.id),
+    // Capped on write.
+    body: text("body").$type<PlainText>().notNull(),
+    createdAt: text("created_at")
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+    updatedAt: text("updated_at")
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (table) => [
+    uniqueIndex("notes_user_lesson_unique").on(table.userId, table.lessonId),
+  ]
+);
