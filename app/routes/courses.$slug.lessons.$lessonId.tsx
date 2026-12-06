@@ -71,6 +71,7 @@ import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { COUNTRIES } from "~/lib/ppp";
 import { parseFormData, parseParams } from "~/lib/validation";
+import { markdown, type Markdown, type PlainText } from "~/lib/text";
 
 const lessonParamsSchema = z.object({
   slug: z.string().min(1),
@@ -113,7 +114,7 @@ type CommentAuthor = {
 
 type ThreadComment = {
   id: number;
-  body: string;
+  body: Markdown;
   createdAt: string;
   editedAt: string | null;
   deleted: boolean;
@@ -375,7 +376,7 @@ function getLessonThread(lessonId: number): ThreadComment[] {
     const deleted = row.deletedAt !== null;
     return {
       id: row.id,
-      body: deleted ? "" : row.body,
+      body: deleted ? markdown("") : row.body,
       createdAt: row.createdAt,
       editedAt: deleted ? null : row.editedAt,
       deleted,
@@ -920,7 +921,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     if (intent === "toggle-bookmark") {
       return {
         ok: true,
-        bookmarked: toggleBookmark(db, currentUserId, lessonId, new Date()),
+        ...toggleBookmark(db, currentUserId, lessonId, new Date()),
       };
     }
 
@@ -1338,7 +1339,7 @@ function BookmarkToggle({ bookmarked }: { bookmarked: boolean }) {
 function LessonNote({
   note,
 }: {
-  note: { body: string; updatedAt: string } | null;
+  note: { body: PlainText; updatedAt: string } | null;
 }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const isSaving = fetcher.state !== "idle";
@@ -1354,7 +1355,6 @@ function LessonNote({
 
         <fetcher.Form method="post" className="space-y-3">
           <input type="hidden" name="intent" value="save-note" />
-          {/* Plain text. Never pass a Note through the Markdown renderer. */}
           <Textarea
             name="body"
             rows={6}

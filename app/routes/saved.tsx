@@ -2,7 +2,10 @@ import { Link } from "react-router";
 import type { Route } from "./+types/saved";
 import { db } from "~/db";
 import { requireUserId } from "~/lib/access.server";
-import { listBookmarks, listNotes } from "~/lib/bookmarks-and-notes.server";
+import {
+  listBookmarksNewestFirst,
+  listNotesLastEditedFirst,
+} from "~/lib/bookmarks-and-notes.server";
 import { Card, CardContent } from "~/components/ui/card";
 import { Bookmark, NotebookPen } from "lucide-react";
 import { formatRelativeTime } from "~/lib/utils";
@@ -18,8 +21,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   const userId = await requireUserId(request);
 
   return {
-    savedBookmarks: listBookmarks(db, userId),
-    savedNotes: listNotes(db, userId),
+    savedBookmarks: listBookmarksNewestFirst(db, userId),
+    savedNotes: listNotesLastEditedFirst(db, userId),
   };
 }
 

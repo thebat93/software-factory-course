@@ -23,6 +23,7 @@ import {
 } from "~/components/ui/select";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { data, isRouteErrorResponse } from "react-router";
+import { markdown, type Markdown } from "~/lib/text";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -47,7 +48,7 @@ function createCourse(
   title: string,
   slug: string,
   description: string,
-  salesCopy: string,
+  salesCopy: Markdown,
   instructorId: number,
   categoryId: number,
   coverImageUrl: string | null
@@ -75,7 +76,11 @@ function createCourse(
 const newCourseSchema = z.object({
   title: z.string().trim().min(1, "Title is required."),
   description: z.string().trim().min(1, "Description is required."),
-  salesCopy: z.string().trim().min(1, "Sales copy is required."),
+  salesCopy: z
+    .string()
+    .trim()
+    .min(1, "Sales copy is required.")
+    .transform(markdown),
   categoryId: z.string().min(1, "Category is required."),
   coverImageUrl: z.string().trim().optional(),
 });

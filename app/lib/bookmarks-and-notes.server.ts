@@ -2,17 +2,10 @@ import { and, desc, eq } from "drizzle-orm";
 import { bookmarks, courses, lessons, modules, notes } from "~/db/schema";
 import type { Db } from "~/lib/comments.server";
 import { MAX_NOTE_LENGTH } from "~/lib/notes";
+import { plainText, type PlainText } from "~/lib/text";
 
-// ─── Bookmarks and Notes ───
-// A Student's own Bookmark and Note on a Lesson. See GLOSSARY.md.
-//
-// A Note is private to the Student who wrote it. Every read here is scoped to
-// one Student. Do not add a read of Note bodies for anybody else.
-//
-// The unique index on (user, lesson) in both tables keeps one row per Student
-// per Lesson. The writes below use it, so two requests in a race cannot make
-// a second row. Every function takes the database first, so tests can hand in
-// an in-memory one.
+// A Note is private to the Student who wrote it (GLOSSARY.md), so every read
+// here takes the reading Student's id.
 
 export function isBookmarked(db: Db, userId: number, lessonId: number) {
   return !!db
@@ -22,44 +15,42 @@ export function isBookmarked(db: Db, userId: number, lessonId: number) {
     .get();
 }
 
-/** Adds the Bookmark if there is none, else removes it. Returns the new state. */
 export function toggleBookmark(
   db: Db,
   userId: number,
   lessonId: number,
   now: Date
-): boolean {
+): { bookmarked: boolean } {
   const removed = db
     .delete(bookmarks)
     .where(and(eq(bookmarks.userId, userId), eq(bookmarks.lessonId, lessonId)))
     .returning({ id: bookmarks.id })
     .all();
-  if (removed.length > 0) return false;
+  if (removed.length > 0) return { bookmarked: false };
 
   db.insert(bookmarks)
     .values({ userId, lessonId, createdAt: now.toISOString() })
     .onConflictDoNothing()
     .run();
-  return true;
+  return { bookmarked: true };
 }
 
 export function getNote(db: Db, userId: number, lessonId: number) {
   return db
-    .select({ body: notes.body, updatedAt: notes.updatedAt })
+    .select({
+      body: notes.body,
+      createdAt: notes.createdAt,
+      updatedAt: notes.updatedAt,
+    })
     .from(notes)
     .where(and(eq(notes.userId, userId), eq(notes.lessonId, lessonId)))
     .get();
 }
 
 export type SaveNoteResult =
-  | { ok: true; note: { body: string; updatedAt: string } }
+  | { ok: true; note: { body: PlainText; updatedAt: string } }
   | { ok: false; error: string };
 
-/**
- * Creates the Student's Note on the Lesson, or replaces its body. Each save
- * moves `updatedAt` on; `createdAt` stays as it was. The body is trimmed and
- * is refused when it is empty or longer than MAX_NOTE_LENGTH.
- */
 export function saveNote(
   db: Db,
   userId: number,
@@ -67,7 +58,7 @@ export function saveNote(
   body: string,
   now: Date
 ): SaveNoteResult {
-  const trimmed = body.trim();
+  const trimmed = plainText(body.trim());
   if (trimmed.length === 0) {
     return { ok: false, error: "Write something before you save the note." };
   }
@@ -98,7 +89,7 @@ export function saveNote(
   return { ok: true, note };
 }
 
-const lessonRef = {
+const lessonAndCourseColumns = {
   lessonId: lessons.id,
   lessonTitle: lessons.title,
   moduleTitle: modules.title,
@@ -106,10 +97,13 @@ const lessonRef = {
   courseSlug: courses.slug,
 };
 
-/** The Student's Bookmarks, newest first, each with its Lesson and Course. */
-export function listBookmarks(db: Db, userId: number) {
+export function listBookmarksNewestFirst(db: Db, userId: number) {
   return db
-    .select({ id: bookmarks.id, createdAt: bookmarks.createdAt, ...lessonRef })
+    .select({
+      id: bookmarks.id,
+      createdAt: bookmarks.createdAt,
+      ...lessonAndCourseColumns,
+    })
     .from(bookmarks)
     .innerJoin(lessons, eq(bookmarks.lessonId, lessons.id))
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
@@ -119,14 +113,13 @@ export function listBookmarks(db: Db, userId: number) {
     .all();
 }
 
-/** The Student's Notes, last edited first, each with its Lesson and Course. */
-export function listNotes(db: Db, userId: number) {
+export function listNotesLastEditedFirst(db: Db, userId: number) {
   return db
     .select({
       id: notes.id,
       body: notes.body,
       updatedAt: notes.updatedAt,
-      ...lessonRef,
+      ...lessonAndCourseColumns,
     })
     .from(notes)
     .innerJoin(lessons, eq(notes.lessonId, lessons.id))

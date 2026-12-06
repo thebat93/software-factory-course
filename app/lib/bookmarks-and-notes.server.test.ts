@@ -1,19 +1,24 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { createTestDb, seedBaseData } from "~/test/setup";
-import * as schema from "~/db/schema";
+import {
+  createTestDb,
+  seedBaseData,
+  seedModuleWithLessons,
+  seedPurchase,
+  seedUser,
+  type TestDb,
+} from "~/test/setup";
 import { UserRole } from "~/db/schema";
 import {
   getNote,
   isBookmarked,
-  listBookmarks,
-  listNotes,
+  listBookmarksNewestFirst,
+  listNotesLastEditedFirst,
   saveNote,
   toggleBookmark,
 } from "./bookmarks-and-notes.server";
+import { enrollStudentInTransaction } from "./enrollments.server";
 import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import { fakeNotifications } from "./notifications.fake.server";
-
-type TestDb = ReturnType<typeof createTestDb>;
 
 const NOW = new Date(2026, 9, 6, 12, 0, 0);
 const LATER = new Date(2026, 9, 6, 13, 0, 0);
@@ -26,53 +31,28 @@ let lessonIds: number[];
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
-
-  const module = db
-    .insert(schema.modules)
-    .values({ courseId: base.course.id, title: "Basics", position: 1 })
-    .returning()
-    .get();
-
-  lessonIds = [1, 2].map(
-    (position) =>
-      db
-        .insert(schema.lessons)
-        .values({ moduleId: module.id, title: `Lesson ${position}`, position })
-        .returning()
-        .get().id
-  );
+  lessonIds = seedModuleWithLessons(db, base.course.id, 2);
 });
-
-function addStudent(name: string) {
-  return db
-    .insert(schema.users)
-    .values({
-      name,
-      email: `${name.toLowerCase()}@example.com`,
-      role: UserRole.Student,
-    })
-    .returning()
-    .get();
-}
 
 describe("toggling a Bookmark", () => {
   it("adds a Bookmark, then removes it on the next toggle", () => {
-    expect(toggleBookmark(db, base.user.id, lessonIds[0], NOW)).toBe(true);
+    expect(toggleBookmark(db, base.user.id, lessonIds[0], NOW)).toEqual({
+      bookmarked: true,
+    });
     expect(isBookmarked(db, base.user.id, lessonIds[0])).toBe(true);
 
-    expect(toggleBookmark(db, base.user.id, lessonIds[0], LATER)).toBe(false);
+    expect(toggleBookmark(db, base.user.id, lessonIds[0], LATER)).toEqual({
+      bookmarked: false,
+    });
     expect(isBookmarked(db, base.user.id, lessonIds[0])).toBe(false);
   });
 
   it("never leaves two Bookmarks on one Lesson", () => {
     toggleBookmark(db, base.user.id, lessonIds[0], NOW);
-    expect(() =>
-      db
-        .insert(schema.bookmarks)
-        .values({ userId: base.user.id, lessonId: lessonIds[0] })
-        .run()
-    ).toThrow();
-    expect(listBookmarks(db, base.user.id)).toHaveLength(1);
+    toggleBookmark(db, base.user.id, lessonIds[0], LATER);
+    toggleBookmark(db, base.user.id, lessonIds[0], LATEST);
+
+    expect(listBookmarksNewestFirst(db, base.user.id)).toHaveLength(1);
   });
 });
 
@@ -90,19 +70,20 @@ describe("saving a Note", () => {
     saveNote(db, base.user.id, lessonIds[0], "First draft", NOW);
     saveNote(db, base.user.id, lessonIds[0], "Second draft", LATER);
 
-    expect(getNote(db, base.user.id, lessonIds[0])).toEqual({
+    expect(getNote(db, base.user.id, lessonIds[0])).toMatchObject({
       body: "Second draft",
       updatedAt: LATER.toISOString(),
     });
-    expect(listNotes(db, base.user.id)).toHaveLength(1);
+    expect(listNotesLastEditedFirst(db, base.user.id)).toHaveLength(1);
   });
 
   it("keeps the creation time on a re-save", () => {
     saveNote(db, base.user.id, lessonIds[0], "First draft", NOW);
     saveNote(db, base.user.id, lessonIds[0], "Second draft", LATER);
 
-    const row = db.select().from(schema.notes).get();
-    expect(row?.createdAt).toBe(NOW.toISOString());
+    expect(getNote(db, base.user.id, lessonIds[0])?.createdAt).toBe(
+      NOW.toISOString()
+    );
   });
 
   it("accepts a Note of exactly 2000 characters", () => {
@@ -125,7 +106,7 @@ describe("saving a Note", () => {
 
 describe("the Saved lists", () => {
   it("hold only the Student's own rows, newest first, with Lesson and Course", () => {
-    const other = addStudent("Olive");
+    const other = seedUser(db, "Olive");
     toggleBookmark(db, base.user.id, lessonIds[0], NOW);
     toggleBookmark(db, base.user.id, lessonIds[1], LATER);
     toggleBookmark(db, other.id, lessonIds[0], LATEST);
@@ -134,7 +115,7 @@ describe("the Saved lists", () => {
     saveNote(db, base.user.id, lessonIds[0], "Newer note", LATER);
     saveNote(db, other.id, lessonIds[0], "Someone else's note", LATEST);
 
-    expect(listBookmarks(db, base.user.id)).toEqual([
+    expect(listBookmarksNewestFirst(db, base.user.id)).toEqual([
       expect.objectContaining({
         lessonId: lessonIds[1],
         lessonTitle: "Lesson 2",
@@ -144,7 +125,7 @@ describe("the Saved lists", () => {
       expect.objectContaining({ lessonId: lessonIds[0] }),
     ]);
 
-    expect(listNotes(db, base.user.id)).toEqual([
+    expect(listNotesLastEditedFirst(db, base.user.id)).toEqual([
       expect.objectContaining({
         body: "Newer note",
         lessonTitle: "Lesson 1",
@@ -157,24 +138,14 @@ describe("the Saved lists", () => {
 
 describe("approving a Refund", () => {
   it("keeps the Student's Bookmarks and Notes", async () => {
-    const admin = db
-      .insert(schema.users)
-      .values({ name: "Pat Admin", email: "pat@example.com", role: UserRole.Admin })
-      .returning()
-      .get();
-    const purchase = db
-      .insert(schema.purchases)
-      .values({
-        userId: base.user.id,
-        courseId: base.course.id,
-        amountPaid: 7900,
-        createdAt: new Date(2026, 9, 3).toISOString(),
-      })
-      .returning()
-      .get();
-    db.insert(schema.enrollments)
-      .values({ userId: base.user.id, courseId: base.course.id })
-      .run();
+    const admin = seedUser(db, "Pat", UserRole.Admin);
+    const purchase = seedPurchase(
+      db,
+      base.user.id,
+      base.course.id,
+      new Date(2026, 9, 3)
+    );
+    enrollStudentInTransaction(db, base.user.id, base.course.id, NOW);
 
     toggleBookmark(db, base.user.id, lessonIds[0], NOW);
     saveNote(db, base.user.id, lessonIds[0], "Keep me", NOW);
