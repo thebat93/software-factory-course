@@ -148,7 +148,7 @@ describe("stats", () => {
       courses: 0,
       categories: 1,
       instructors: 0,
-      learners: 0,
+      students: 0,
     });
   });
 
@@ -176,7 +176,7 @@ describe("stats", () => {
     expect(get().stats.instructors).toBe(2);
   });
 
-  it("count each enrolled learner once, ignoring enrolments in unpublished courses", () => {
+  it("count each enrolled student once, ignoring enrollments in unpublished courses", () => {
     const a = addCourse("A");
     const b = addCourse("B");
     const draft = addCourse("Draft", { status: CourseStatus.Draft });
@@ -189,6 +189,6 @@ describe("stats", () => {
     enroll(once, b.id);
     enroll(draftOnly, draft.id);
 
-    expect(get().stats.learners).toBe(2);
+    expect(get().stats.students).toBe(2);
   });
 });

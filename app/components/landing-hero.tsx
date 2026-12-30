@@ -33,7 +33,7 @@ export function LandingHero({
             Structured courses built by experienced instructors. Track your
             progress, take quizzes, and build real-world skills.
           </p>
-          <HeroActions signedIn={signedIn} learners={stats.learners} />
+          <HeroActions signedIn={signedIn} students={stats.students} />
         </div>
         {newestCourse && <NewestCoursePreview course={newestCourse} />}
       </div>
@@ -43,10 +43,10 @@ export function LandingHero({
 
 function HeroActions({
   signedIn,
-  learners,
+  students,
 }: {
   signedIn: boolean;
-  learners: number;
+  students: number;
 }) {
   return (
     <>
@@ -65,10 +65,10 @@ function HeroActions({
           )}
         </Button>
       </div>
-      {learners > 0 && (
+      {students > 0 && (
         <p className="mt-8 text-sm text-muted-foreground">
           <span className="font-semibold text-foreground">
-            {learners} learners
+            {students} students
           </span>{" "}
           are already enrolled.
         </p>

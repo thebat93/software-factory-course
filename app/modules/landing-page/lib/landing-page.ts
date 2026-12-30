@@ -30,7 +30,7 @@ export type LandingStats = {
   courses: number;
   categories: number;
   instructors: number;
-  learners: number;
+  students: number;
 };
 
 export type LandingPage = {
@@ -92,7 +92,7 @@ function getStats(db: Db): LandingStats {
     .from(courses)
     .where(isPublished)
     .get();
-  const learners = db
+  const students = db
     .select({ count: countDistinct(enrollments.userId) })
     .from(enrollments)
     .innerJoin(courses, and(eq(enrollments.courseId, courses.id), isPublished))
@@ -105,7 +105,7 @@ function getStats(db: Db): LandingStats {
     courses: published?.courses ?? 0,
     categories: categoryCount?.count ?? 0,
     instructors: published?.instructors ?? 0,
-    learners: learners?.count ?? 0,
+    students: students?.count ?? 0,
   };
 }
 
