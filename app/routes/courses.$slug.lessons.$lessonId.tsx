@@ -50,6 +50,22 @@ const editCommentSchema = z.object({
 
 const saveNoteSchema = z.object({ body: noteBodySchema });
 
+const id = z.coerce.number().int().positive();
+
+// Each answer arrives as a field named "question-{questionId}" whose value is
+// the chosen option's id.
+const submitQuizSchema = z
+  .instanceof(FormData)
+  .transform((form) => ({
+    quizId: form.get("quizId"),
+    selectedAnswers: Object.fromEntries(
+      [...form.entries()]
+        .filter(([key]) => key.startsWith("question-"))
+        .map(([key, value]) => [key.slice("question-".length), value])
+    ),
+  }))
+  .pipe(z.object({ quizId: id, selectedAnswers: z.record(id, id) }));
+
 const deleteCommentSchema = z.object({
   intent: z.literal("delete-comment"),
   commentId: z.coerce.number().int(),
@@ -301,27 +317,16 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (intent === "submit-quiz") {
-    const quizId = Number(formData.get("quizId"));
-    if (isNaN(quizId)) {
-      throw data("Invalid quiz ID", { status: 400 });
+    const parsed = submitQuizSchema.safeParse(formData);
+    if (!parsed.success) {
+      throw data("Invalid quiz submission", { status: 400 });
     }
+    const { quizId, selectedAnswers } = parsed.data;
     // Scope the quiz to this lesson so a quiz elsewhere can't be reached by
     // posting its id to this route.
     const quiz = lessonPage.findLessonQuiz(quizId, lessonId);
     if (!quiz) {
       throw data("Quiz not found", { status: 404 });
-    }
-
-    // Collect answers: form fields named "question-{questionId}" with value = optionId
-    const selectedAnswers: Record<number, number> = {};
-    for (const [key, value] of formData.entries()) {
-      if (key.startsWith("question-")) {
-        const questionId = Number(key.replace("question-", ""));
-        const optionId = Number(value);
-        if (!isNaN(questionId) && !isNaN(optionId)) {
-          selectedAnswers[questionId] = optionId;
-        }
-      }
     }
 
     const result = lessonPage.scoreQuiz(
