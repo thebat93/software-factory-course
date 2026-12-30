@@ -11,8 +11,7 @@ import { renderComment } from "~/lib/comment-markdown.server";
 import { markdown, type Markdown } from "~/lib/text";
 import type { Db } from "./db";
 
-// Bodies arrive pre-rendered from the server (renderComment), because comments
-// are untrusted markdown and the sanitising renderer is server-only.
+/** A comment as the page receives it: see docs/adr/0014. */
 export type RenderedComment = {
   id: number;
   /** Raw markdown — only used to populate the edit box. */
