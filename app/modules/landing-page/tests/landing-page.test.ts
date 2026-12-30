@@ -98,6 +98,16 @@ describe("featured courses", () => {
     ]);
   });
 
+  it("put the later-added course first when two share a creation time", () => {
+    addCourse("Added first");
+    addCourse("Added second");
+
+    expect(get().featuredCourses.map((c) => c.title)).toEqual([
+      "Added second",
+      "Added first",
+    ]);
+  });
+
   it("leave out drafts and archived courses", () => {
     addCourse("Draft", {
       status: CourseStatus.Draft,
