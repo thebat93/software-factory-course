@@ -36,8 +36,8 @@ export function createLessonPage(db: Db) {
       findLessonComment(db, commentId, lessonId),
     findLessonQuiz: (quizId: number, lessonId: number) =>
       findLessonQuiz(db, quizId, lessonId),
-    markLessonComplete: (userId: number, lessonId: number) =>
-      markLessonComplete(db, userId, lessonId),
+    markLessonComplete: (userId: number, lessonId: number, now: Date) =>
+      markLessonComplete(db, { userId, lessonId }, now),
     scoreQuiz: (
       attempt: { userId: number; quizId: number },
       selectedAnswers: Record<number, number>

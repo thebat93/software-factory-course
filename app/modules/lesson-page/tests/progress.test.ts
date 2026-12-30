@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 import * as schema from "~/db/schema";
 import { setUp } from "./fixtures";
 
+const NOW = new Date("2026-03-01T12:00:00.000Z");
+
 let t: ReturnType<typeof setUp>;
 let student: { userId: number; courseId: number };
 
@@ -34,7 +36,7 @@ describe("recordLessonView", () => {
   it("keeps a completed lesson completed when viewed again", () => {
     const mod = t.addModule("Basics", 1);
     const lesson = t.addLesson(mod.id, 1);
-    t.page.markLessonComplete(student.userId, lesson.id);
+    t.page.markLessonComplete(student.userId, lesson.id, NOW);
 
     expect(t.page.recordLessonView(student, lesson).lessonStatus).toBe(
       "completed"
@@ -46,7 +48,7 @@ describe("recordLessonView", () => {
     const done = t.addLesson(mod.id, 1);
     const current = t.addLesson(mod.id, 2);
     t.page.recordLessonView(student, done);
-    t.page.markLessonComplete(student.userId, done.id);
+    t.page.markLessonComplete(student.userId, done.id, NOW);
 
     expect(t.page.recordLessonView(student, current).lessonProgressMap).toEqual(
       {
@@ -60,7 +62,7 @@ describe("recordLessonView", () => {
     const mod = t.addModule("Basics", 1);
     const lesson = t.addLesson(mod.id, 1);
     const elsewhere = t.addOtherCourse();
-    t.page.markLessonComplete(student.userId, elsewhere.id);
+    t.page.markLessonComplete(student.userId, elsewhere.id, NOW);
 
     expect(t.page.recordLessonView(student, lesson).lessonProgressMap).toEqual({
       [lesson.id]: "in_progress",
@@ -72,8 +74,8 @@ describe("recordLessonView", () => {
     const lesson = t.addLesson(mod.id, 1);
     t.page.recordLessonView(student, lesson);
     t.page.recordLessonView(student, lesson);
-    t.page.markLessonComplete(student.userId, lesson.id);
-    t.page.markLessonComplete(student.userId, lesson.id);
+    t.page.markLessonComplete(student.userId, lesson.id, NOW);
+    t.page.markLessonComplete(student.userId, lesson.id, NOW);
 
     const rows = t.db.select().from(schema.lessonProgress).all();
     expect(rows).toHaveLength(1);
@@ -83,7 +85,7 @@ describe("recordLessonView", () => {
   it("does not count another Student's progress", () => {
     const mod = t.addModule("Basics", 1);
     const lesson = t.addLesson(mod.id, 1);
-    t.page.markLessonComplete(t.base.instructor.id, lesson.id);
+    t.page.markLessonComplete(t.base.instructor.id, lesson.id, NOW);
 
     expect(t.page.recordLessonView(student, lesson).lessonStatus).toBe(
       "in_progress"
@@ -132,8 +134,22 @@ describe("markLessonComplete", () => {
     const mod = t.addModule("Basics", 1);
     const lesson = t.addLesson(mod.id, 1);
 
-    const progress = t.page.markLessonComplete(student.userId, lesson.id);
+    const progress = t.page.markLessonComplete(student.userId, lesson.id, NOW);
     expect(progress.status).toBe("completed");
-    expect(progress.completedAt).not.toBeNull();
+    expect(progress.completedAt).toBe(NOW.toISOString());
+  });
+
+  it("restamps a lesson it already has a row for with the given time", () => {
+    const mod = t.addModule("Basics", 1);
+    const lesson = t.addLesson(mod.id, 1);
+    t.page.markLessonComplete(student.userId, lesson.id, NOW);
+    const later = new Date("2026-03-02T08:30:00.000Z");
+
+    const progress = t.page.markLessonComplete(
+      student.userId,
+      lesson.id,
+      later
+    );
+    expect(progress.completedAt).toBe(later.toISOString());
   });
 });
