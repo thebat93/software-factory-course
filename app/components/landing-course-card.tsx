@@ -32,16 +32,37 @@ export function LandingCourseCard({ course }: { course: FeaturedCourse }) {
           </p>
         </CardContent>
         <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <User className="size-3" />
-            {course.instructorName}
-          </span>
-          <span className="flex items-center gap-1">
-            <BookOpen className="size-3" />
-            {course.lessonCount} lessons
-          </span>
+          <CourseMeta course={course} size="small" />
         </CardFooter>
       </Card>
     </Link>
+  );
+}
+
+const META_SIZES = {
+  small: { item: "gap-1", icon: "size-3" },
+  large: { item: "gap-1.5", icon: "size-4" },
+};
+
+/** The instructor and lesson count, the facts every landing course shows. */
+export function CourseMeta({
+  course,
+  size,
+}: {
+  course: FeaturedCourse;
+  size: keyof typeof META_SIZES;
+}) {
+  const { item, icon } = META_SIZES[size];
+  return (
+    <>
+      <span className={`flex items-center ${item}`}>
+        <User className={icon} />
+        {course.instructorName}
+      </span>
+      <span className={`flex items-center ${item}`}>
+        <BookOpen className={icon} />
+        {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}
+      </span>
+    </>
   );
 }
