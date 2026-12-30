@@ -83,29 +83,31 @@ function getFeaturedCourses(db: Db): FeaturedCourse[] {
   }));
 }
 
+// Each query aggregates without GROUP BY, so it always returns exactly one
+// row, and reading `[0]` cannot miss.
 function getStats(db: Db): LandingStats {
-  const published = db
+  const [published] = db
     .select({
       courses: countDistinct(courses.id),
       instructors: countDistinct(courses.instructorId),
     })
     .from(courses)
     .where(isPublished)
-    .get();
-  const students = db
+    .all();
+  const [students] = db
     .select({ count: countDistinct(enrollments.userId) })
     .from(enrollments)
     .innerJoin(courses, and(eq(enrollments.courseId, courses.id), isPublished))
-    .get();
-  const categoryCount = db
+    .all();
+  const [categoryCount] = db
     .select({ count: sql<number>`count(*)` })
     .from(categories)
-    .get();
+    .all();
   return {
-    courses: published?.courses ?? 0,
-    categories: categoryCount?.count ?? 0,
-    instructors: published?.instructors ?? 0,
-    students: students?.count ?? 0,
+    courses: published.courses,
+    categories: categoryCount.count,
+    instructors: published.instructors,
+    students: students.count,
   };
 }
 
