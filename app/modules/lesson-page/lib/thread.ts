@@ -9,8 +9,26 @@ import {
 } from "~/db/schema";
 import { renderComment } from "~/lib/comment-markdown.server";
 import { markdown, type Markdown } from "~/lib/text";
-import type { RenderedComment } from "~/components/comment-thread";
 import type { Db } from "./db";
+
+/** A comment as the page receives it: see docs/adr/0014. */
+export type RenderedComment = {
+  id: number;
+  /** Raw markdown — only used to populate the edit box. */
+  body: string;
+  bodyHtml: string;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+  author: {
+    id: number;
+    name: string;
+    avatarUrl: string | null;
+    isInstructor: boolean;
+    isPlatformAdmin: boolean;
+  };
+  replies: RenderedComment[];
+};
 
 type CommentAuthor = {
   id: number;
