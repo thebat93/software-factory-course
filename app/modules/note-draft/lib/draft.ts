@@ -1,3 +1,5 @@
+import { MAX_NOTE_LENGTH, noteBodySchema } from "~/lib/notes";
+
 export type NoteDraft = {
   /** Characters that would be saved, against the limit, e.g. "12 / 2000". */
   counter: string;
@@ -9,19 +11,14 @@ export type NoteDraft = {
 
 // The save action trims the body before it checks the limit and stores it,
 // so every judgement here is made on the trimmed text too.
-export function describe(
-  draft: string,
-  savedBody: string,
-  maxLength: number
-): NoteDraft {
+export function describeDraft(draft: string, savedBody: string): NoteDraft {
   const text = draft.trim();
-  const tooLong = text.length > maxLength;
   const unsaved = text !== savedBody;
 
   return {
-    counter: `${text.length} / ${maxLength}`,
-    tooLong,
+    counter: `${text.length} / ${MAX_NOTE_LENGTH}`,
+    tooLong: text.length > MAX_NOTE_LENGTH,
     unsaved,
-    canSave: unsaved && text.length > 0 && !tooLong,
+    canSave: unsaved && noteBodySchema.safeParse(draft).success,
   };
 }
