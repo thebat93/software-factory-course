@@ -13,6 +13,10 @@ import { markLessonComplete } from "./lib/progress";
 import { computeResult } from "./lib/quiz";
 
 export type { LessonQuiz } from "./lib/page";
+export type { QuestionResult } from "./lib/quiz";
+
+/** A graded, saved quiz attempt, as the submit-quiz action returns it. */
+export type QuizResult = NonNullable<ReturnType<typeof computeResult>>;
 
 /**
  * Everything the Lesson page reads and writes: the outline, the Student's

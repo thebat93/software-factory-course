@@ -74,7 +74,7 @@ function calculateGrade(score: number): string {
   return "F";
 }
 
-type QuestionResult = {
+export type QuestionResult = {
   questionId: number;
   correct: boolean;
   selectedOptionId: number | null;
