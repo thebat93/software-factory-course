@@ -20,11 +20,15 @@ export function LandingHero({
     <section className="relative overflow-hidden">
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:grid-cols-[1.15fr_1fr] lg:py-28">
         <div>
-          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground">
-            <Sparkles className="size-3.5 text-primary" />
-            {stats.courses} courses from {stats.instructors} instructors
-          </p>
-          <h1 className="mt-6 text-5xl font-bold tracking-tight sm:text-6xl">
+          {stats.courses > 0 && (
+            <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground">
+              <Sparkles className="size-3.5 text-primary" />
+              {stats.courses} {stats.courses === 1 ? "course" : "courses"} from{" "}
+              {stats.instructors}{" "}
+              {stats.instructors === 1 ? "instructor" : "instructors"}
+            </p>
+          )}
+          <h1 className="text-5xl font-bold tracking-tight sm:text-6xl">
             Learn to code,
             <br />
             <span className="text-muted-foreground">at your own pace</span>
@@ -68,9 +72,9 @@ function HeroActions({
       {students > 0 && (
         <p className="mt-8 text-sm text-muted-foreground">
           <span className="font-semibold text-foreground">
-            {students} students
+            {students} {students === 1 ? "student" : "students"}
           </span>{" "}
-          are already enrolled.
+          {students === 1 ? "is" : "are"} already enrolled.
         </p>
       )}
     </>
