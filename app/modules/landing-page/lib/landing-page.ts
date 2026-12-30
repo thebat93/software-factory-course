@@ -1,6 +1,6 @@
 import { and, countDistinct, desc, eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import type * as schema from "~/db/schema";
 import {
   categories,
   courses,
