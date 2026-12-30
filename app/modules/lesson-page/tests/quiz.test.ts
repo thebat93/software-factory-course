@@ -224,3 +224,86 @@ describe("findLessonQuiz", () => {
     expect(t.page.findLessonQuiz(9999, lessonId)).toBeUndefined();
   });
 });
+
+describe("a question without a correct option", () => {
+  function addBareQuestion(quizId: number, optionTexts: string[]) {
+    const question = t.db
+      .insert(schema.quizQuestions)
+      .values({
+        quizId,
+        questionText: "Unfinished",
+        questionType: QuestionType.MultipleChoice,
+        position: 1,
+      })
+      .returning()
+      .get();
+    const options = optionTexts.map((optionText) =>
+      t.db
+        .insert(schema.quizOptions)
+        .values({ questionId: question.id, optionText, isCorrect: false })
+        .returning()
+        .get()
+    );
+    return { question, options };
+  }
+
+  it("shows a question with no options as having none", () => {
+    const quiz = addQuiz();
+    addBareQuestion(quiz.id, []);
+
+    expect(
+      t.page.getLessonQuiz(lessonId, null).quiz?.questions[0].options
+    ).toEqual([]);
+  });
+
+  it("grades an answer to a question with no options as wrong", () => {
+    const quiz = addQuiz();
+    const { question } = addBareQuestion(quiz.id, []);
+    const elsewhere = addQuestion(addQuiz().id, 1);
+
+    const result = t.page.scoreQuiz(
+      { userId: student(), quizId: quiz.id },
+      { [question.id]: elsewhere.right.id }
+    );
+
+    expect(result?.questionResults[0]).toEqual({
+      questionId: question.id,
+      correct: false,
+      selectedOptionId: elsewhere.right.id,
+      correctOptionId: null,
+    });
+  });
+
+  it("grades an answer to a question with no option marked right as wrong", () => {
+    const quiz = addQuiz();
+    const { question, options } = addBareQuestion(quiz.id, ["A", "B"]);
+
+    const result = t.page.scoreQuiz(
+      { userId: student(), quizId: quiz.id },
+      { [question.id]: options[0].id }
+    );
+
+    expect(result?.questionResults[0]).toMatchObject({
+      correct: false,
+      correctOptionId: null,
+    });
+  });
+});
+
+describe("saving an attempt", () => {
+  it("saves neither the attempt nor any answer when one answer fails to save", () => {
+    const { quiz, questions } = quizWith(2);
+
+    const result = t.page.scoreQuiz(
+      { userId: student(), quizId: quiz.id },
+      {
+        [questions[0].question.id]: questions[0].right.id,
+        [questions[1].question.id]: 999_999,
+      }
+    );
+
+    expect(result).toBeNull();
+    expect(t.db.select().from(schema.quizAttempts).all()).toEqual([]);
+    expect(t.db.select().from(schema.quizAnswers).all()).toEqual([]);
+  });
+});

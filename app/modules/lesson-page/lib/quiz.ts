@@ -5,7 +5,6 @@ import {
   quizOptions,
   quizAttempts,
   quizAnswers,
-  QuestionType,
 } from "~/db/schema";
 import type { Db } from "./db";
 
@@ -17,7 +16,6 @@ type QuizOption = typeof quizOptions.$inferSelect;
 
 function optionsByQuestion(db: Db, questionIds: number[]) {
   const byQuestion = new Map<number, QuizOption[]>();
-  if (questionIds.length === 0) return byQuestion;
   const rows = db
     .select()
     .from(quizOptions)
@@ -84,14 +82,8 @@ export type QuestionResult = {
 type Question = typeof quizQuestions.$inferSelect;
 type AttemptRef = { userId: number; quizId: number };
 
-function correctOptionFor(q: Question, options: QuizOption[]) {
-  if (
-    q.questionType !== QuestionType.MultipleChoice &&
-    q.questionType !== QuestionType.TrueFalse
-  ) {
-    return null;
-  }
-  return options.find((o) => o.isCorrect === true)?.id ?? null;
+function correctOptionFor(options: QuizOption[] | undefined) {
+  return options?.find((o) => o.isCorrect === true)?.id ?? null;
 }
 
 function gradeQuestions(
@@ -101,7 +93,7 @@ function gradeQuestions(
 ): QuestionResult[] {
   const options = optionsByQuestion(
     db,
-    questions.filter((q) => selectedAnswers[q.id]).map((q) => q.id)
+    questions.map((q) => q.id)
   );
   return questions.map((q) => {
     const selected = selectedAnswers[q.id];
@@ -113,7 +105,7 @@ function gradeQuestions(
         correctOptionId: null,
       };
     }
-    const correctOptionId = correctOptionFor(q, options.get(q.id) ?? []);
+    const correctOptionId = correctOptionFor(options.get(q.id));
     return {
       questionId: q.id,
       correct: selected === correctOptionId,
