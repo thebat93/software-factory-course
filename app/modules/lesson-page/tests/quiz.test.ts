@@ -169,7 +169,7 @@ describe("scoreQuiz", () => {
   });
 
   // Pins the existing rule: a pass needs more than 70%, whatever the quiz's
-  // passingScore says. Moved here unchanged from the route; see the PR.
+  // passingScore says.
   it.each([
     { right: 10, grade: "A", passed: true },
     { right: 9, grade: "A", passed: true },
