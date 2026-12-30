@@ -13,6 +13,7 @@ import { markLessonComplete } from "./lib/progress";
 import { computeResult } from "./lib/quiz";
 
 export type { LessonQuiz } from "./lib/page";
+export type { RenderedComment } from "./lib/thread";
 export type { QuestionResult } from "./lib/quiz";
 
 /** A graded, saved quiz attempt, as the submit-quiz action returns it. */
