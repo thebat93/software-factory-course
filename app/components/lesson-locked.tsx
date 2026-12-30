@@ -3,11 +3,11 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { countryName } from "~/lib/ppp";
 import type { DenialReason } from "~/modules/permissions/course-permissions.server";
-
-type CountryLock = Extract<DenialReason, { kind: "country-lock" }>;
 import { CurriculumSidebar } from "~/components/lesson-curriculum-sidebar";
 import { LessonBreadcrumb } from "~/components/lesson-breadcrumb";
 import { MapPin, ShieldAlert } from "lucide-react";
+
+type CountryLock = Extract<DenialReason, { kind: "country-lock" }>;
 
 export type LockedLessonData = {
   course: { id: number; title: string; slug: string };
